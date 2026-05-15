@@ -1,15 +1,18 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Cognizant Communication Prep API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: practice
+    description: Cognizant communication practice operations
+  - name: openai
+    description: OpenAI AI chat, image, and audio operations
 paths:
   /healthz:
     get:
@@ -24,6 +27,311 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /practice/sentences:
+    get:
+      operationId: getPracticeSentences
+      tags: [practice]
+      summary: Get random sentences for listen & speak and read aloud
+      parameters:
+        - name: count
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: difficulty
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of sentences
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PracticeSentence"
+
+  /practice/topics:
+    get:
+      operationId: getPracticeTopics
+      tags: [practice]
+      summary: Get random topics for speak on topic exercise
+      parameters:
+        - name: count
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: List of topics
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PracticeTopic"
+
+  /practice/grammar:
+    get:
+      operationId: getPracticeGrammar
+      tags: [practice]
+      summary: Get grammar fill-in-the-blank questions
+      parameters:
+        - name: count
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: List of grammar questions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/GrammarQuestion"
+
+  /practice/tts:
+    post:
+      operationId: textToSpeech
+      tags: [practice]
+      summary: Convert text to speech audio
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TtsInput"
+      responses:
+        "200":
+          description: Audio data as base64
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TtsOutput"
+
+  /practice/transcribe:
+    post:
+      operationId: transcribeSpeech
+      tags: [practice]
+      summary: Transcribe user speech audio to text
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TranscribeInput"
+      responses:
+        "200":
+          description: Transcribed text
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TranscribeOutput"
+
+  /practice/evaluate-listen:
+    post:
+      operationId: evaluateListenSpeak
+      tags: [practice]
+      summary: Evaluate listen and speak accuracy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EvaluateListenInput"
+      responses:
+        "200":
+          description: Evaluation result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluateListenResult"
+
+  /practice/evaluate-topic:
+    post:
+      operationId: evaluateTopicSpeech
+      tags: [practice]
+      summary: Evaluate speaking on a topic
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EvaluateTopicInput"
+      responses:
+        "200":
+          description: Topic evaluation result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluateTopicResult"
+
+  /openai/conversations:
+    get:
+      operationId: listOpenaiConversations
+      tags: [openai]
+      summary: List all conversations
+      responses:
+        "200":
+          description: List of conversations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OpenaiConversation"
+    post:
+      operationId: createOpenaiConversation
+      tags: [openai]
+      summary: Create a new conversation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpenaiConversationInput"
+      responses:
+        "201":
+          description: Created conversation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenaiConversation"
+
+  /openai/conversations/{id}:
+    get:
+      operationId: getOpenaiConversation
+      tags: [openai]
+      summary: Get conversation with messages
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Conversation with messages
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenaiConversationWithMessages"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenaiError"
+    delete:
+      operationId: deleteOpenaiConversation
+      tags: [openai]
+      summary: Delete a conversation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenaiError"
+
+  /openai/conversations/{id}/messages:
+    get:
+      operationId: listOpenaiMessages
+      tags: [openai]
+      summary: List messages in a conversation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: List of messages
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OpenaiMessage"
+    post:
+      operationId: sendOpenaiMessage
+      tags: [openai]
+      summary: Send a text message and receive a streaming text response
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpenaiMessageInput"
+      responses:
+        "200":
+          description: SSE stream of assistant text chunks
+          content:
+            text/event-stream: {}
+
+  /openai/conversations/{id}/voice-messages:
+    post:
+      operationId: sendOpenaiVoiceMessage
+      tags: [openai]
+      summary: Send audio and receive a streaming voice response
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpenaiVoiceMessageInput"
+      responses:
+        "200":
+          description: SSE stream of transcript and audio chunks
+          content:
+            text/event-stream: {}
+
+  /openai/generate-image:
+    post:
+      operationId: generateOpenaiImage
+      tags: [openai]
+      summary: Generate an image from a text prompt
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpenaiImageInput"
+      responses:
+        "200":
+          description: Generated image data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenaiImageOutput"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +342,307 @@ components:
       required:
         - status
 
+    PracticeSentence:
+      type: object
+      properties:
+        id:
+          type: string
+        text:
+          type: string
+        difficulty:
+          type: string
+        category:
+          type: string
+      required:
+        - id
+        - text
+        - difficulty
+        - category
+
+    PracticeTopic:
+      type: object
+      properties:
+        id:
+          type: string
+        topic:
+          type: string
+        hints:
+          type: array
+          items:
+            type: string
+        category:
+          type: string
+      required:
+        - id
+        - topic
+        - hints
+        - category
+
+    GrammarQuestion:
+      type: object
+      properties:
+        id:
+          type: string
+        sentence:
+          type: string
+        blank:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
+        answer:
+          type: string
+        explanation:
+          type: string
+        category:
+          type: string
+      required:
+        - id
+        - sentence
+        - blank
+        - options
+        - answer
+        - explanation
+        - category
+
+    TtsInput:
+      type: object
+      properties:
+        text:
+          type: string
+        voice:
+          type: string
+      required:
+        - text
+
+    TtsOutput:
+      type: object
+      properties:
+        audio:
+          type: string
+          description: Base64 encoded audio data (mp3)
+      required:
+        - audio
+
+    TranscribeInput:
+      type: object
+      properties:
+        audio:
+          type: string
+          description: Base64 encoded audio data
+      required:
+        - audio
+
+    TranscribeOutput:
+      type: object
+      properties:
+        transcript:
+          type: string
+      required:
+        - transcript
+
+    EvaluateListenInput:
+      type: object
+      properties:
+        original:
+          type: string
+        transcript:
+          type: string
+        mode:
+          type: string
+          description: "listen-speak or read-aloud"
+      required:
+        - original
+        - transcript
+        - mode
+
+    EvaluateListenResult:
+      type: object
+      properties:
+        score:
+          type: integer
+        accuracy:
+          type: integer
+        missingWords:
+          type: array
+          items:
+            type: string
+        extraWords:
+          type: array
+          items:
+            type: string
+        incorrectWords:
+          type: array
+          items:
+            type: string
+        feedback:
+          type: string
+        pronunciationTips:
+          type: string
+      required:
+        - score
+        - accuracy
+        - missingWords
+        - extraWords
+        - incorrectWords
+        - feedback
+        - pronunciationTips
+
+    EvaluateTopicInput:
+      type: object
+      properties:
+        topic:
+          type: string
+        transcript:
+          type: string
+        durationSeconds:
+          type: integer
+      required:
+        - topic
+        - transcript
+        - durationSeconds
+
+    EvaluateTopicResult:
+      type: object
+      properties:
+        overallScore:
+          type: integer
+        fluencyScore:
+          type: integer
+        grammarScore:
+          type: integer
+        vocabularyScore:
+          type: integer
+        coherenceScore:
+          type: integer
+        fillerWordCount:
+          type: integer
+        fillerWords:
+          type: array
+          items:
+            type: string
+        feedback:
+          type: string
+        grammarCorrections:
+          type: array
+          items:
+            type: string
+        betterWordSuggestions:
+          type: array
+          items:
+            type: string
+        modelAnswer:
+          type: string
+      required:
+        - overallScore
+        - fluencyScore
+        - grammarScore
+        - vocabularyScore
+        - coherenceScore
+        - fillerWordCount
+        - fillerWords
+        - feedback
+        - grammarCorrections
+        - betterWordSuggestions
+        - modelAnswer
+
+    OpenaiConversation:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - title
+        - createdAt
+    OpenaiMessage:
+      type: object
+      properties:
+        id:
+          type: integer
+        conversationId:
+          type: integer
+        role:
+          type: string
+        content:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - conversationId
+        - role
+        - content
+        - createdAt
+    OpenaiConversationInput:
+      type: object
+      properties:
+        title:
+          type: string
+      required:
+        - title
+    OpenaiMessageInput:
+      type: object
+      properties:
+        content:
+          type: string
+      required:
+        - content
+    OpenaiVoiceMessageInput:
+      type: object
+      properties:
+        audio:
+          type: string
+          description: Base64-encoded audio data
+      required:
+        - audio
+    OpenaiConversationWithMessages:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/OpenaiMessage"
+      required:
+        - id
+        - title
+        - createdAt
+        - messages
+    OpenaiImageInput:
+      type: object
+      properties:
+        prompt:
+          type: string
+        size:
+          type: string
+          enum: ["1024x1024", "512x512", "256x256"]
+      required:
+        - prompt
+    OpenaiImageOutput:
+      type: object
+      properties:
+        b64_json:
+          type: string
+      required:
+        - b64_json
+    OpenaiError:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
