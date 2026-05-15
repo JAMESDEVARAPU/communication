@@ -14,6 +14,21 @@ import {
 
 const router: IRouter = Router();
 
+function safeParseJSON(text: string | null | undefined, fallback: Record<string, unknown> = {}): Record<string, unknown> {
+  if (!text) return fallback;
+  try {
+    return JSON.parse(text);
+  } catch {
+    const match = text.match(/\{[\s\S]*/);
+    if (match) {
+      try {
+        return JSON.parse(match[0]);
+      } catch {}
+    }
+    return fallback;
+  }
+}
+
 router.get("/practice/sentences", async (req, res): Promise<void> => {
   const parsed = GetPracticeSentencesQueryParams.safeParse(req.query);
   const count = parsed.success && parsed.data.count ? parsed.data.count : 5;
@@ -124,7 +139,7 @@ Format your response as JSON with keys "feedback" and "pronunciationTips".`,
     response_format: { type: "json_object" },
   });
 
-  const aiResponse = JSON.parse(completion.choices[0]?.message?.content ?? "{}");
+  const aiResponse = safeParseJSON(completion.choices[0]?.message?.content);
 
   const score = Math.max(0, Math.min(100, accuracy - missingWords.length * 2 - extraWords.length));
 
@@ -172,7 +187,7 @@ router.post("/practice/evaluate-topic", async (req, res): Promise<void> => {
 
   const completion = await openai.chat.completions.create({
     model: "gpt-5-mini",
-    max_completion_tokens: 1200,
+    max_completion_tokens: 2000,
     messages: [
       {
         role: "system",
@@ -198,7 +213,7 @@ Evaluate the speech and respond with JSON containing:
     response_format: { type: "json_object" },
   });
 
-  const ai = JSON.parse(completion.choices[0]?.message?.content ?? "{}");
+  const ai = safeParseJSON(completion.choices[0]?.message?.content);
 
   const fluency = Math.max(0, Math.min(100, ai.fluencyScore ?? 60));
   const grammar = Math.max(0, Math.min(100, ai.grammarScore ?? 60));
