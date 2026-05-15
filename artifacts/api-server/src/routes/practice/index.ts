@@ -63,7 +63,7 @@ router.post("/practice/transcribe", async (req, res): Promise<void> => {
   }
 
   const audioBuffer = Buffer.from(parsed.data.audio, "base64");
-  const transcript = await speechToText(audioBuffer);
+  const transcript = await speechToText(audioBuffer, "webm");
   res.json({ transcript });
 });
 
