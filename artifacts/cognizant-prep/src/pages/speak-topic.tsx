@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import {
   useGetPracticeTopics,
   useTranscribeSpeech,
@@ -6,7 +6,7 @@ import {
 } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Mic, Square, RefreshCcw, ArrowRight, Lightbulb, CheckCircle2, XCircle, BookOpen } from "lucide-react";
+import { Mic, Square, RefreshCcw, ArrowRight, Lightbulb, CheckCircle2, XCircle, BookOpen, AlertCircle } from "lucide-react";
 import { useAudioRecorder } from "@/hooks/use-audio-recorder";
 import { useCountdown } from "@/hooks/use-countdown";
 
@@ -19,10 +19,7 @@ function ScoreBar({ label, score }: { label: string; score: number }) {
         <span className="text-sm font-bold" style={{ color }}>{score}/100</span>
       </div>
       <div className="h-3 bg-muted rounded-full overflow-hidden">
-        <div
-          className="h-full rounded-full transition-all duration-1000 ease-out"
-          style={{ width: `${score}%`, backgroundColor: color }}
-        />
+        <div className="h-full rounded-full transition-all duration-1000" style={{ width: `${score}%`, backgroundColor: color }} />
       </div>
     </div>
   );
@@ -37,16 +34,9 @@ function CircleTimer({ seconds, total }: { seconds: number; total: number }) {
     <div className="relative inline-flex items-center justify-center">
       <svg width="140" height="140" viewBox="0 0 140 140">
         <circle cx="70" cy="70" r={r} fill="none" stroke="hsl(var(--muted))" strokeWidth="10" />
-        <circle
-          cx="70" cy="70" r={r} fill="none"
-          stroke={danger ? "#ef4444" : "#6366f1"}
-          strokeWidth="10"
-          strokeDasharray={circ}
-          strokeDashoffset={offset}
-          strokeLinecap="round"
-          transform="rotate(-90 70 70)"
-          style={{ transition: "stroke-dashoffset 1s linear" }}
-        />
+        <circle cx="70" cy="70" r={r} fill="none" stroke={danger ? "#ef4444" : "#6366f1"} strokeWidth="10"
+          strokeDasharray={circ} strokeDashoffset={offset} strokeLinecap="round"
+          transform="rotate(-90 70 70)" style={{ transition: "stroke-dashoffset 1s linear" }} />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
         <span className={`text-4xl font-black font-mono ${danger ? "text-destructive" : "text-foreground"}`}>{seconds}</span>
@@ -61,17 +51,19 @@ export default function SpeakTopic() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [state, setState] = useState<"idle" | "prep" | "recording" | "evaluating" | "results">("idle");
   const [result, setResult] = useState<any>(null);
+  const [error, setError] = useState<string | null>(null);
   const [spokenSeconds, setSpokenSeconds] = useState(0);
+  const handlingRef = useRef(false);
 
   const transcribeMutation = useTranscribeSpeech();
   const evaluateMutation = useEvaluateTopicSpeech();
   const { startRecording, stopRecording } = useAudioRecorder();
   const prepTimer = useCountdown(90);
   const recordTimer = useCountdown(60);
-
   const currentTopic = topics?.[currentIndex];
 
   const handleStartPrep = () => {
+    setError(null);
     setState("prep");
     prepTimer.start(() => handleStartRecording());
   };
@@ -82,58 +74,56 @@ export default function SpeakTopic() {
   };
 
   const handleStartRecording = () => {
+    handlingRef.current = false;
     setState("recording");
     startRecording();
-    recordTimer.start(async () => {
-      await handleStopRecording();
-    });
+    recordTimer.start(() => { handleStopRecording(); });
   };
 
   const handleStopRecording = async () => {
+    if (handlingRef.current) return;
+    handlingRef.current = true;
     const elapsed = 60 - recordTimer.secondsRemaining;
-    setSpokenSeconds(elapsed);
+    setSpokenSeconds(Math.max(elapsed, 1));
     recordTimer.stop();
     setState("evaluating");
     try {
       const audioBase64 = await stopRecording();
+      if (!audioBase64) throw new Error("No audio recorded");
       const { transcript } = await transcribeMutation.mutateAsync({ data: { audio: audioBase64 } });
+      if (!transcript || transcript.trim().length === 0) throw new Error("Could not hear your voice. Please speak clearly and try again.");
       const evalResult = await evaluateMutation.mutateAsync({
-        data: { topic: currentTopic!.topic, transcript, durationSeconds: elapsed },
+        data: { topic: currentTopic!.topic, transcript, durationSeconds: Math.max(elapsed, 1) },
       });
       setResult({ ...evalResult, transcript });
       setState("results");
-    } catch {
+    } catch (e: any) {
+      handlingRef.current = false;
       setState("idle");
+      setError(e?.message || "Evaluation failed. Please try again.");
     }
   };
 
   const handleNext = () => {
-    setResult(null);
+    setResult(null); setError(null); handlingRef.current = false;
     setState("idle");
-    if (currentIndex < (topics?.length || 0) - 1) {
-      setCurrentIndex((p) => p + 1);
-    } else {
-      refetch();
-      setCurrentIndex(0);
-    }
+    if (currentIndex < (topics?.length || 0) - 1) setCurrentIndex(p => p + 1);
+    else { refetch(); setCurrentIndex(0); }
   };
 
-  if (isLoading) {
-    return (
-      <div className="flex flex-col items-center justify-center h-[60vh] space-y-4">
-        <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin" />
-        <p className="text-muted-foreground animate-pulse">Loading topics...</p>
-      </div>
-    );
-  }
-
+  if (isLoading) return (
+    <div className="flex flex-col items-center justify-center h-[60vh] space-y-4">
+      <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin" />
+      <p className="text-muted-foreground animate-pulse">Loading topics...</p>
+    </div>
+  );
   if (!topics || topics.length === 0) return null;
 
   const grade = result
-    ? result.overallScore >= 85 ? { label: "Excellent", color: "text-emerald-600", border: "border-emerald-500", bg: "bg-emerald-50 dark:bg-emerald-950/20" }
-    : result.overallScore >= 70 ? { label: "Good", color: "text-blue-600", border: "border-blue-500", bg: "bg-blue-50 dark:bg-blue-950/20" }
-    : result.overallScore >= 55 ? { label: "Average", color: "text-amber-600", border: "border-amber-500", bg: "bg-amber-50 dark:bg-amber-950/20" }
-    : { label: "Needs Practice", color: "text-destructive", border: "border-destructive", bg: "bg-destructive/5" }
+    ? result.overallScore >= 85 ? { label: "Excellent", color: "text-emerald-600", border: "border-emerald-500" }
+    : result.overallScore >= 70 ? { label: "Good", color: "text-blue-600", border: "border-blue-500" }
+    : result.overallScore >= 55 ? { label: "Average", color: "text-amber-600", border: "border-amber-500" }
+    : { label: "Needs Practice", color: "text-destructive", border: "border-destructive" }
     : null;
 
   return (
@@ -143,32 +133,29 @@ export default function SpeakTopic() {
           <h1 className="text-3xl font-bold tracking-tight">Speak on Topic</h1>
           <p className="text-muted-foreground mt-1">90s to prepare · 60s to speak · AI evaluates instantly</p>
         </div>
-        <div className="text-sm font-semibold px-3 py-1.5 bg-indigo-100 text-indigo-700 dark:bg-indigo-950/20 dark:text-indigo-400 rounded-full">
-          {currentIndex + 1} / {topics.length}
-        </div>
+        <div className="text-sm font-semibold px-3 py-1.5 bg-indigo-100 text-indigo-700 dark:bg-indigo-950/20 dark:text-indigo-400 rounded-full">{currentIndex + 1} / {topics.length}</div>
       </div>
 
-      {/* Topic card - always visible */}
+      {error && (
+        <div className="flex items-center gap-3 p-4 bg-destructive/10 border border-destructive/30 rounded-xl text-destructive text-sm">
+          <AlertCircle className="w-5 h-5 shrink-0" /><span>{error}</span>
+        </div>
+      )}
+
       <Card className="shadow-lg border-primary/10 overflow-hidden">
         <div className="h-1 w-full bg-gradient-to-r from-indigo-500 to-purple-500" />
         <CardContent className="p-8 text-center">
           <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-3">Your Topic</p>
-          <h2 className="text-2xl md:text-3xl font-bold text-foreground leading-snug">
-            "{currentTopic.topic}"
-          </h2>
-          <span className="inline-block mt-3 px-2 py-1 bg-muted/50 rounded-full text-xs text-muted-foreground">{currentTopic.category}</span>
+          <h2 className="text-2xl md:text-3xl font-bold text-foreground leading-snug">"{currentTopic!.topic}"</h2>
+          <span className="inline-block mt-3 px-2 py-1 bg-muted/50 rounded-full text-xs text-muted-foreground">{currentTopic!.category}</span>
         </CardContent>
       </Card>
 
       {state === "idle" && (
         <Card>
           <CardContent className="p-8 text-center space-y-5">
-            <p className="text-muted-foreground text-sm max-w-md mx-auto">
-              You will get <strong>90 seconds</strong> to prepare your thoughts with hints, then <strong>60 seconds</strong> to speak. AI will evaluate your fluency, grammar, vocabulary, and coherence.
-            </p>
-            <Button onClick={handleStartPrep} size="lg" className="w-full max-w-sm bg-indigo-600 hover:bg-indigo-700 text-lg py-6">
-              Start Preparation (90s)
-            </Button>
+            <p className="text-muted-foreground text-sm max-w-md mx-auto">You will get <strong>90 seconds</strong> to prepare your thoughts with hints, then <strong>60 seconds</strong> to speak. AI evaluates fluency, grammar, vocabulary, and coherence.</p>
+            <Button onClick={handleStartPrep} size="lg" className="w-full max-w-sm bg-indigo-600 hover:bg-indigo-700 text-lg py-6">Start Preparation (90s)</Button>
           </CardContent>
         </Card>
       )}
@@ -183,17 +170,12 @@ export default function SpeakTopic() {
                   {Math.floor(prepTimer.secondsRemaining / 60)}:{(prepTimer.secondsRemaining % 60).toString().padStart(2, "0")}
                 </div>
               </div>
-              <Button onClick={handleSkipPrep} variant="outline" size="sm">
-                Skip to Speaking
-              </Button>
+              <Button onClick={handleSkipPrep} variant="outline" size="sm">Skip to Speaking</Button>
             </div>
-
             <div className="p-5 bg-indigo-50 dark:bg-indigo-950/20 border border-indigo-200 dark:border-indigo-900 rounded-xl">
-              <h4 className="flex items-center gap-2 font-semibold text-indigo-700 dark:text-indigo-300 mb-3">
-                <Lightbulb className="w-4 h-4" /> Speaking Hints
-              </h4>
+              <h4 className="flex items-center gap-2 font-semibold text-indigo-700 dark:text-indigo-300 mb-3"><Lightbulb className="w-4 h-4" /> Speaking Hints</h4>
               <ul className="space-y-2">
-                {currentTopic.hints.map((hint, i) => (
+                {currentTopic!.hints.map((hint, i) => (
                   <li key={i} className="flex gap-3 text-sm text-indigo-900/80 dark:text-indigo-200/80">
                     <span className="shrink-0 w-5 h-5 rounded-full bg-indigo-200 dark:bg-indigo-800 flex items-center justify-center text-xs font-bold">{i + 1}</span>
                     {hint}
@@ -210,8 +192,7 @@ export default function SpeakTopic() {
           <CardContent className="p-8 flex flex-col items-center space-y-6">
             <CircleTimer seconds={recordTimer.secondsRemaining} total={60} />
             <div className="flex items-center gap-2 text-destructive font-semibold">
-              <span className="w-3 h-3 rounded-full bg-destructive animate-pulse" />
-              Recording Live — speak clearly
+              <span className="w-3 h-3 rounded-full bg-destructive animate-pulse" /> Recording Live — speak clearly
             </div>
             <Button onClick={handleStopRecording} variant="destructive" size="lg" className="w-full max-w-sm py-5 text-lg">
               <Square className="w-5 h-5 mr-2" /> Finish Speaking
@@ -232,8 +213,7 @@ export default function SpeakTopic() {
 
       {state === "results" && result && grade && (
         <div className="space-y-4 animate-in slide-in-from-bottom-4 duration-500">
-          {/* Overall score */}
-          <Card className={`border-2 ${grade.border} ${grade.bg}`}>
+          <Card className={`border-2 ${grade.border}`}>
             <CardContent className="p-6">
               <div className="flex items-center justify-between mb-5">
                 <div>
@@ -255,25 +235,21 @@ export default function SpeakTopic() {
             </CardContent>
           </Card>
 
-          {/* Your speech */}
           {result.transcript && (
             <Card>
               <CardContent className="p-5">
                 <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">What You Said</p>
-                <p className="text-sm italic text-foreground/80 bg-muted/30 rounded-lg p-3 leading-relaxed">"{result.transcript}"</p>
+                <p className="text-sm italic bg-muted/30 rounded-lg p-3 leading-relaxed">"{result.transcript}"</p>
               </CardContent>
             </Card>
           )}
 
-          {/* Filler words */}
           {result.fillerWordCount > 0 && (
             <Card className="border-amber-300/50 bg-amber-50 dark:bg-amber-950/10">
               <CardContent className="p-5">
                 <div className="flex items-center gap-2 mb-3">
                   <AlertCircle className="w-4 h-4 text-amber-600" />
-                  <h4 className="font-semibold text-sm text-amber-700 dark:text-amber-400">
-                    Filler Words Detected: {result.fillerWordCount}
-                  </h4>
+                  <h4 className="font-semibold text-sm text-amber-700 dark:text-amber-400">Filler Words Detected: {result.fillerWordCount}</h4>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {result.fillerWords.map((w: string, i: number) => (
@@ -285,38 +261,25 @@ export default function SpeakTopic() {
           )}
 
           <div className="grid md:grid-cols-2 gap-4">
-            {/* Grammar corrections */}
             {result.grammarCorrections?.length > 0 && (
               <Card className="border-orange-200 bg-orange-50 dark:bg-orange-950/10">
                 <CardContent className="p-5">
-                  <div className="flex items-center gap-2 mb-3">
-                    <XCircle className="w-4 h-4 text-orange-600" />
-                    <h4 className="font-semibold text-sm text-orange-700 dark:text-orange-400">Grammar Corrections</h4>
-                  </div>
+                  <div className="flex items-center gap-2 mb-3"><XCircle className="w-4 h-4 text-orange-600" /><h4 className="font-semibold text-sm text-orange-700 dark:text-orange-400">Grammar Corrections</h4></div>
                   <ul className="space-y-2">
                     {result.grammarCorrections.map((c: string, i: number) => (
-                      <li key={i} className="text-sm text-orange-900/80 dark:text-orange-200/80 flex gap-2">
-                        <span className="text-orange-400 font-bold shrink-0">{i + 1}.</span>{c}
-                      </li>
+                      <li key={i} className="text-sm text-orange-900/80 dark:text-orange-200/80 flex gap-2"><span className="text-orange-400 font-bold shrink-0">{i + 1}.</span>{c}</li>
                     ))}
                   </ul>
                 </CardContent>
               </Card>
             )}
-
-            {/* Vocabulary */}
             {result.betterWordSuggestions?.length > 0 && (
               <Card className="border-emerald-200 bg-emerald-50 dark:bg-emerald-950/10">
                 <CardContent className="p-5">
-                  <div className="flex items-center gap-2 mb-3">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                    <h4 className="font-semibold text-sm text-emerald-700 dark:text-emerald-400">Better Word Choices</h4>
-                  </div>
+                  <div className="flex items-center gap-2 mb-3"><CheckCircle2 className="w-4 h-4 text-emerald-600" /><h4 className="font-semibold text-sm text-emerald-700 dark:text-emerald-400">Better Word Choices</h4></div>
                   <ul className="space-y-2">
                     {result.betterWordSuggestions.map((s: string, i: number) => (
-                      <li key={i} className="text-sm text-emerald-900/80 dark:text-emerald-200/80 flex gap-2">
-                        <span className="text-emerald-500 font-bold shrink-0">{i + 1}.</span>{s}
-                      </li>
+                      <li key={i} className="text-sm text-emerald-900/80 dark:text-emerald-200/80 flex gap-2"><span className="text-emerald-500 font-bold shrink-0">{i + 1}.</span>{s}</li>
                     ))}
                   </ul>
                 </CardContent>
@@ -324,26 +287,17 @@ export default function SpeakTopic() {
             )}
           </div>
 
-          {/* Feedback */}
           <Card className="border-primary/20 bg-primary/5">
             <CardContent className="p-5">
-              <div className="flex items-center gap-2 mb-2">
-                <CheckCircle2 className="w-4 h-4 text-primary" />
-                <h4 className="font-semibold text-sm text-primary">Coach Feedback</h4>
-              </div>
+              <div className="flex items-center gap-2 mb-2"><CheckCircle2 className="w-4 h-4 text-primary" /><span className="font-semibold text-sm text-primary">Coach Feedback</span></div>
               <p className="text-sm leading-relaxed">{result.feedback}</p>
             </CardContent>
           </Card>
 
-          {/* Model answer */}
           {result.modelAnswer && (
             <Card className="border-muted">
               <CardContent className="p-5">
-                <div className="flex items-center gap-2 mb-3">
-                  <BookOpen className="w-4 h-4 text-muted-foreground" />
-                  <h4 className="font-semibold text-sm text-foreground">Model Answer</h4>
-                  <span className="text-xs text-muted-foreground">(60s example)</span>
-                </div>
+                <div className="flex items-center gap-2 mb-3"><BookOpen className="w-4 h-4 text-muted-foreground" /><h4 className="font-semibold text-sm">Model Answer</h4><span className="text-xs text-muted-foreground">(60s example)</span></div>
                 <p className="text-sm text-muted-foreground leading-relaxed italic">"{result.modelAnswer}"</p>
               </CardContent>
             </Card>
@@ -355,15 +309,5 @@ export default function SpeakTopic() {
         </div>
       )}
     </div>
-  );
-}
-
-function AlertCircle({ className }: { className?: string }) {
-  return (
-    <svg className={className} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="10" />
-      <line x1="12" y1="8" x2="12" y2="12" />
-      <line x1="12" y1="16" x2="12.01" y2="16" />
-    </svg>
   );
 }
