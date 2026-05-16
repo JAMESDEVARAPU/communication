@@ -1,0 +1,49 @@
+services:
+  # ── Backend API server ──────────────────────────────────────────────────────
+  - type: web
+    name: cognizant-api
+    env: node
+    region: oregon
+    plan: free
+    buildCommand: npm install -g pnpm@latest && pnpm install --frozen-lockfile && pnpm run typecheck:libs && pnpm --filter @workspace/api-server run build
+    startCommand: node --enable-source-maps artifacts/api-server/dist/index.mjs
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: cognizant-db
+          property: connectionString
+      # ── OpenAI credentials ─────────────────────────────────────────────────
+      # Set AI_INTEGRATIONS_OPENAI_BASE_URL to: https://api.openai.com/v1
+      - key: AI_INTEGRATIONS_OPENAI_BASE_URL
+        sync: false
+      # Set AI_INTEGRATIONS_OPENAI_API_KEY to your real OpenAI API key (sk-...)
+      - key: AI_INTEGRATIONS_OPENAI_API_KEY
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+
+  # ── Frontend static site ────────────────────────────────────────────────────
+  - type: web
+    name: cognizant-frontend
+    env: static
+    region: oregon
+    # IMPORTANT: After deploying the API first, set VITE_API_URL to:
+    #   https://cognizant-api.onrender.com
+    # then trigger a manual redeploy of this service.
+    buildCommand: npm install -g pnpm@latest && pnpm install --frozen-lockfile && pnpm run typecheck:libs && pnpm --filter @workspace/cognizant-prep run build:render
+    staticPublishPath: ./artifacts/cognizant-prep/dist/public
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL
+        sync: false
+
+# ── PostgreSQL database ─────────────────────────────────────────────────────
+databases:
+  - name: cognizant-db
+    plan: free
+    region: oregon
